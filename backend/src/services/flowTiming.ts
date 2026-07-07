@@ -1,5 +1,9 @@
 import type { FlowStatus } from "./types.js";
-import { relevantExecutionsForDef, type MonitoredFlowDef } from "./monitoredFlows.js";
+import {
+  nextCronRun,
+  timingExecutionsForDef,
+  type MonitoredFlowDef,
+} from "./monitoredFlows.js";
 
 export function buildFlowStatus(
   def: MonitoredFlowDef,
@@ -11,7 +15,7 @@ export function buildFlowStatus(
   }>,
   now = Date.now()
 ): FlowStatus {
-  const relevant = relevantExecutionsForDef(def, executions);
+  const relevant = timingExecutionsForDef(def, executions);
   const lastRun = relevant[0] ?? null;
   const lastSuccess = relevant.find((e) => !e.error) ?? null;
 
@@ -36,18 +40,27 @@ export function buildFlowStatus(
     }
   }
 
+  let nextRunAt: string | null = null;
+  if (def.type === "scheduled" && lastRun) {
+    const lastRunAt = new Date(lastRun.startedAt);
+    if (def.cron) {
+      const next = nextCronRun(def.cron, lastRunAt);
+      nextRunAt = next?.toISOString() ?? null;
+    } else if (def.expectedIntervalMs) {
+      nextRunAt = new Date(lastRunAt.getTime() + def.expectedIntervalMs).toISOString();
+    }
+  } else if (def.type === "scheduled" && def.cron) {
+    const next = nextCronRun(def.cron, new Date(now));
+    nextRunAt = next?.toISOString() ?? null;
+  }
+
   return {
     key: def.key,
     label: def.label,
     type: def.type,
     lastSuccessAt: lastSuccess?.startedAt ?? null,
     lastRunAt: lastRun?.startedAt ?? null,
-    nextRunAt:
-      def.type === "scheduled" && def.expectedIntervalMs && lastRun
-        ? new Date(
-            new Date(lastRun.startedAt).getTime() + def.expectedIntervalMs
-          ).toISOString()
-        : null,
+    nextRunAt,
     status,
   };
 }

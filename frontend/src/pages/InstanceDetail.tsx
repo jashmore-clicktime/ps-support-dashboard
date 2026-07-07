@@ -96,8 +96,8 @@ export function InstanceDetail() {
   }, []);
 
   const loadDetail = useCallback(
-    async (opts?: { silent?: boolean; refresh?: boolean }) => {
-      const { silent = false, refresh } = opts ?? {};
+    async (opts?: { silent?: boolean }) => {
+      const { silent = false } = opts ?? {};
       if (!id) return;
       if (!silent) {
         setLoading(true);
@@ -106,7 +106,7 @@ export function InstanceDetail() {
       try {
         const data = await fetchInstanceDetail(id, {
           lookbackDays,
-          refresh: refresh ?? !silent,
+          refresh: false,
         });
         setDetail(data);
         syncParamState(data);
@@ -128,13 +128,31 @@ export function InstanceDetail() {
 
   useEffect(() => {
     if (!id) return;
-    void loadDetail({ refresh: true });
-  }, [id, lookbackDays, loadDetail]);
+    void loadDetail();
+  }, [id, loadDetail]);
+
+  useEffect(() => {
+    if (!id || lookbackDays <= DETAIL_LOOKBACK_DEFAULT) return;
+    void (async () => {
+      setRefreshing(true);
+      setError(null);
+      try {
+        await refreshInstance(id, lookbackDays);
+        const data = await fetchInstanceDetail(id, { lookbackDays, refresh: false });
+        setDetail(data);
+        syncParamState(data);
+      } catch (e: unknown) {
+        setError(e instanceof Error ? e.message : "Failed to refresh");
+      } finally {
+        setRefreshing(false);
+      }
+    })();
+  }, [id, lookbackDays, syncParamState]);
 
   useEffect(() => {
     const interval = setInterval(() => {
       setTick((n) => n + 1);
-      void loadDetail({ silent: true, refresh: false });
+      void loadDetail({ silent: true });
     }, POLL_MS);
     return () => clearInterval(interval);
   }, [loadDetail]);
@@ -303,44 +321,6 @@ export function InstanceDetail() {
 
       <div className="detail-grid">
         <section className="card">
-          <h2 className="card-title">Flows</h2>
-          <p className="card-lead">
-            Scheduled and event-driven headwaters plus on-demand flows support can
-            trigger. Use <strong>Run Now</strong> to start a flow, or{" "}
-            <strong>View</strong> to fetch read-only data.
-          </p>
-          <table className="mini-table flow-table flow-table--actions">
-            <thead>
-              <tr>
-                <th>Flow</th>
-                <th>Type</th>
-                <th>Last run</th>
-                <th>Next run</th>
-                <th>Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {flows.map((flow) => (
-                <FlowRunRow
-                  key={flow.key}
-                  flow={flow}
-                  params={flowParams[flow.key] ?? emptyParams(flow.invokeParams)}
-                  onParamChange={(key, value) =>
-                    setFlowParams((prev) => ({
-                      ...prev,
-                      [flow.key]: { ...prev[flow.key], [key]: value },
-                    }))
-                  }
-                  onRun={() => void onRunFlow(flow)}
-                  running={runningFlowKey === flow.key}
-                  disabled={anyRunning && runningFlowKey !== flow.key}
-                />
-              ))}
-            </tbody>
-          </table>
-        </section>
-
-        <section className="card">
           <h2 className="card-title">
             Active Issues
             {activeIssues.length > 0 && (
@@ -404,6 +384,44 @@ export function InstanceDetail() {
               ))}
             </div>
           )}
+        </section>
+
+        <section className="card">
+          <h2 className="card-title">Flows</h2>
+          <p className="card-lead">
+            Scheduled and event-driven headwaters plus on-demand flows support can
+            trigger. Use <strong>Run Now</strong> to start a flow, or{" "}
+            <strong>View</strong> to fetch read-only data.
+          </p>
+          <table className="mini-table flow-table flow-table--actions">
+            <thead>
+              <tr>
+                <th>Flow</th>
+                <th>Type</th>
+                <th>Last run</th>
+                <th>Next run</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {flows.map((flow) => (
+                <FlowRunRow
+                  key={flow.key}
+                  flow={flow}
+                  params={flowParams[flow.key] ?? emptyParams(flow.invokeParams)}
+                  onParamChange={(key, value) =>
+                    setFlowParams((prev) => ({
+                      ...prev,
+                      [flow.key]: { ...prev[flow.key], [key]: value },
+                    }))
+                  }
+                  onRun={() => void onRunFlow(flow)}
+                  running={runningFlowKey === flow.key}
+                  disabled={anyRunning && runningFlowKey !== flow.key}
+                />
+              ))}
+            </tbody>
+          </table>
         </section>
 
         {additionalActions.length > 0 && (

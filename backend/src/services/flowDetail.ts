@@ -3,8 +3,8 @@ import { moduleForIntegration } from "../integrations/registry.js";
 import {
   fetchInstanceFlowConfigs,
   findFlowConfigByMatch,
+  type InstanceFlowConfig,
 } from "../prismatic/flowInvoke.js";
-import { fetchExecutionResultsForInstance } from "../prismatic/executions.js";
 import { triggerableFlowsForModule, type MonitoredFlowDef } from "./monitoredFlows.js";
 import { buildFlowStatus } from "./flowTiming.js";
 import { inferInvokeParams } from "./invokeParams.js";
@@ -14,8 +14,6 @@ import type {
   FlowStatus,
   InstanceDetail,
 } from "./types.js";
-
-const FLOW_TIMING_EXEC_PAGES = 5;
 
 function enrichFlowRunMeta(
   flow: FlowStatus,
@@ -77,24 +75,15 @@ export function additionalActionsForModule(
   });
 }
 
-async function executionsForFlowTiming(
+async function resolveFlowConfigs(
   instanceId: string,
-  fallback: ExecutionSnapshot[]
-): Promise<ExecutionSnapshot[]> {
+  prefetched?: InstanceFlowConfig[]
+): Promise<InstanceFlowConfig[]> {
+  if (prefetched) return prefetched;
   try {
-    const nodes = await fetchExecutionResultsForInstance(
-      instanceId,
-      FLOW_TIMING_EXEC_PAGES
-    );
-    return nodes.map((e) => ({
-      id: e.id,
-      flowName: e.flow.name,
-      startedAt: e.startedAt,
-      endedAt: e.endedAt,
-      error: e.error,
-    }));
+    return await fetchInstanceFlowConfigs(instanceId);
   } catch {
-    return fallback;
+    return [];
   }
 }
 
@@ -102,7 +91,8 @@ export async function enrichInstanceDetail(
   detail: Omit<InstanceDetail, "additionalActions"> & { additionalActions?: AdditionalAction[] },
   integrationId: string,
   system: string,
-  executions: ExecutionSnapshot[] = []
+  executions: ExecutionSnapshot[] = [],
+  options?: { flowConfigs?: InstanceFlowConfig[] }
 ): Promise<InstanceDetail> {
   const mod = moduleForIntegration(integrationId, system);
   if (!mod) {
@@ -113,22 +103,12 @@ export async function enrichInstanceDetail(
     };
   }
 
-  const timingExecutions = await executionsForFlowTiming(detail.instanceId, executions);
-
-  try {
-    const flowConfigs = await fetchInstanceFlowConfigs(detail.instanceId);
-    return {
-      ...detail,
-      flows: buildDetailFlows(mod, timingExecutions, flowConfigs),
-      additionalActions: additionalActionsForModule(mod, flowConfigs),
-    };
-  } catch {
-    return {
-      ...detail,
-      flows: buildDetailFlows(mod, timingExecutions, []),
-      additionalActions: additionalActionsForModule(mod, []),
-    };
-  }
+  const flowConfigs = await resolveFlowConfigs(detail.instanceId, options?.flowConfigs);
+  return {
+    ...detail,
+    flows: buildDetailFlows(mod, executions, flowConfigs),
+    additionalActions: additionalActionsForModule(mod, flowConfigs),
+  };
 }
 
 /** Resolve a triggerable flow def by key (detail page + run API). */

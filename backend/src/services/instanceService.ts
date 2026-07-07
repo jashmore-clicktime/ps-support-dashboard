@@ -8,6 +8,7 @@ import {
   fetchIntegrationConfigPageMap,
   fetchRecentLogsForInstance,
 } from "../prismatic/executions.js";
+import { fetchInstanceFlowConfigs } from "../prismatic/flowInvoke.js";
 import {
   isDashboardInstance,
   listDashboardIntegrations,
@@ -33,10 +34,8 @@ import {
 import { buildSnapshotFromExecutions } from "./snapshotBuilder.js";
 import { buildConfigGroups, type ConfigGroup } from "./configDisplay.js";
 import { enrichInstanceDetail } from "./flowDetail.js";
-import type { InstanceDetail, InstanceSnapshot } from "./types.js";
+import type { InstanceDetail } from "./types.js";
 import { issuesWithinDays } from "./types.js";
-
-const DEEP_EXEC_PAGES = 15;
 
 let registryRefreshChain: Promise<void> = Promise.resolve();
 
@@ -61,13 +60,6 @@ export function withRefreshLock<T>(fn: () => Promise<T>): Promise<T> {
     () => undefined
   );
   return next;
-}
-
-function snapshotIsFresh(snapshot: InstanceSnapshot, lookbackDays: number): boolean {
-  if (!snapshot.refreshedAt) return false;
-  const age = Date.now() - new Date(snapshot.refreshedAt).getTime();
-  if (age >= config.detailRefreshMaxAgeMs) return false;
-  return snapshot.lookbackDays >= lookbackDays;
 }
 
 function instanceRowFromMeta(meta: Awaited<ReturnType<typeof fetchInstanceMeta>>) {
@@ -150,9 +142,29 @@ export async function refreshInstanceLight(
   setSnapshot(snapshot);
 }
 
-async function refreshSingleInstanceHeavy(
+const DEEP_EXEC_PAGES_MAX = 15;
+const DEEP_LOG_PAGES_MAX = 25;
+
+function refreshPagesForLookback(lookbackDays: number): {
+  execPages: number;
+  logPages: number;
+} {
+  const execPages = Math.min(
+    DEEP_EXEC_PAGES_MAX,
+    Math.max(config.detailExecPages, Math.ceil(lookbackDays * 1.5))
+  );
+  const logPages = Math.min(
+    DEEP_LOG_PAGES_MAX,
+    Math.max(config.detailLogPages, lookbackDays * 2)
+  );
+  return { execPages, logPages };
+}
+
+async function refreshInstanceWithDepth(
   instanceId: string,
-  lookbackDays: number
+  lookbackDays: number,
+  execPages: number,
+  logPages: number
 ): Promise<void> {
   const meta = await fetchInstanceMeta(instanceId);
   if (!isDashboardInstance(meta)) {
@@ -162,14 +174,18 @@ async function refreshSingleInstanceHeavy(
   if (!mod) throw new Error(`No integration module for ${meta.integration.name}`);
 
   const row = instanceRowFromMeta(meta);
-  const executions = await fetchInstanceExecutionsForSnapshot(
-    meta.id,
-    DEEP_EXEC_PAGES,
-    lookbackDays
-  );
+  const [executions, logs] = await Promise.all([
+    fetchInstanceExecutionsForSnapshot(meta.id, execPages, lookbackDays),
+    logPages > 0
+      ? fetchRecentLogsForInstance(meta.id, logPages, lookbackDays)
+      : Promise.resolve([]),
+  ]);
+
   const snapshot = await buildSnapshotFromExecutions(row, mod, executions, {
-    maxSupdashLogPages: 25,
+    maxExecPages: execPages,
+    maxSupdashLogPages: 0,
     lookbackDays,
+    logs,
   });
 
   setSnapshot(snapshot);
@@ -215,7 +231,11 @@ export async function refreshSingleInstance(
   instanceId: string,
   lookbackDays = config.detailLookbackDefaultDays
 ): Promise<void> {
-  return withRefreshLock(() => refreshSingleInstanceHeavy(instanceId, lookbackDays));
+  const days = parseLookbackDays(lookbackDays);
+  const { execPages, logPages } = refreshPagesForLookback(days);
+  return withRefreshLock(() =>
+    refreshInstanceWithDepth(instanceId, days, execPages, logPages)
+  );
 }
 
 export function listInstanceRows(filters: {
@@ -282,10 +302,20 @@ export async function getInstanceDetail(
     options.lookbackDays,
     config.detailLookbackDefaultDays
   );
-  const shouldRefresh = options.refresh !== false;
   let snapshot = getSnapshot(instanceId);
 
-  if (shouldRefresh && (!snapshot || !snapshotIsFresh(snapshot, lookbackDays))) {
+  // Bootstrap once when opening detail before rolling refresh has run.
+  if (!snapshot) {
+    try {
+      await refreshSingleInstance(instanceId, lookbackDays);
+      snapshot = getSnapshot(instanceId);
+    } catch {
+      return null;
+    }
+  }
+
+  // Only explicit refresh (Refresh button / lookback widen) hits Prismatic — not page load.
+  if (options.refresh === true) {
     try {
       await refreshSingleInstance(instanceId, lookbackDays);
       snapshot = getSnapshot(instanceId);
@@ -297,22 +327,6 @@ export async function getInstanceDetail(
   if (!snapshot) return null;
 
   const mod = moduleForIntegration(snapshot.integrationId, snapshot.system);
-  let configGroups: ConfigGroup[] = [];
-
-  try {
-    if (mod) {
-      const [vars, configPageByKey] = await Promise.all([
-        fetchInstanceConfigVariables(instanceId),
-        fetchIntegrationConfigPageMap(snapshot.integrationId).catch(
-          () => ({}) as Record<string, string>
-        ),
-      ]);
-      configGroups = buildConfigGroups(mod, vars, configPageByKey);
-    }
-  } catch {
-    // omit config if fetch fails
-  }
-
   const filteredIssues = issuesWithinDays(snapshot.activeIssues, lookbackDays);
 
   const base: InstanceDetail = {
@@ -322,17 +336,39 @@ export async function getInstanceDetail(
     system: snapshot.system,
     flows: snapshot.flows,
     activeIssues: filteredIssues,
-    configGroups,
+    configGroups: [],
     lastRefreshedAt: snapshot.refreshedAt ?? null,
     lookbackDays,
   };
 
-  return enrichInstanceDetail(
+  if (!mod) {
+    return {
+      ...base,
+      flows: base.flows.map((f) => ({ ...f, invokeParams: [], runnable: false })),
+      additionalActions: [],
+    };
+  }
+
+  const [configGroups, flowConfigs] = await Promise.all([
+    fetchInstanceConfigVariables(instanceId)
+      .then((vars) =>
+        fetchIntegrationConfigPageMap(snapshot.integrationId)
+          .catch(() => ({}) as Record<string, string>)
+          .then((configPageByKey) => buildConfigGroups(mod, vars, configPageByKey))
+      )
+      .catch(() => [] as ConfigGroup[]),
+    fetchInstanceFlowConfigs(instanceId).catch(() => []),
+  ]);
+
+  const enriched = await enrichInstanceDetail(
     base,
     snapshot.integrationId,
     snapshot.system,
-    snapshot.executions
+    snapshot.executions,
+    { flowConfigs }
   );
+
+  return { ...enriched, configGroups };
 }
 
 export async function refreshInstanceRow(

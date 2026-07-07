@@ -77,6 +77,16 @@ export const config = {
     const raw = Number(process.env.OVERVIEW_LOG_PAGES ?? 3);
     return Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 3;
   },
+  /** Execution pages when explicitly refreshing instance detail (default lookback). Default 3. */
+  get detailExecPages() {
+    const raw = Number(process.env.DETAIL_EXEC_PAGES ?? 3);
+    return Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 3;
+  },
+  /** Log pages when explicitly refreshing instance detail (default lookback). Default 5. */
+  get detailLogPages() {
+    const raw = Number(process.env.DETAIL_LOG_PAGES ?? 5);
+    return Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 5;
+  },
   /** How long the instance registry is reused before re-listing from Prismatic (ms). Default 5 min. */
   get instanceRegistryMaxAgeMs() {
     const raw = Number(process.env.INSTANCE_REGISTRY_MAX_AGE_MS ?? 5 * 60 * 1000);
