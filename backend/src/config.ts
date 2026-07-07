@@ -62,6 +62,26 @@ export const config = {
   get integrationCategory() {
     return process.env.INTEGRATION_CATEGORY?.trim() || "ClickTime Integrations";
   },
+  /** Parallel instance refreshes during a full sweep. Default 4. */
+  get sweepConcurrency() {
+    const raw = Number(process.env.SWEEP_CONCURRENCY ?? 4);
+    return Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 4;
+  },
+  /** Execution pages per instance during overview / light refresh. Default 2. */
+  get overviewExecPages() {
+    const raw = Number(process.env.OVERVIEW_EXEC_PAGES ?? 2);
+    return Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 2;
+  },
+  /** Log pages per instance during overview / light refresh. Default 3. */
+  get overviewLogPages() {
+    const raw = Number(process.env.OVERVIEW_LOG_PAGES ?? 3);
+    return Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 3;
+  },
+  /** How long the instance registry is reused before re-listing from Prismatic (ms). Default 5 min. */
+  get instanceRegistryMaxAgeMs() {
+    const raw = Number(process.env.INSTANCE_REGISTRY_MAX_AGE_MS ?? 5 * 60 * 1000);
+    return Number.isFinite(raw) && raw > 0 ? raw : 5 * 60 * 1000;
+  },
   dashboardLabel: "dashboard:enabled",
 } as const;
 

@@ -71,18 +71,18 @@ export async function listDashboardIntegrations(): Promise<PrismaticIntegration[
 export async function listInstancesForIntegrations(
   integrationIds: string[]
 ): Promise<PrismaticInstanceRow[]> {
-  const rows: PrismaticInstanceRow[] = [];
-  for (const integrationId of integrationIds) {
-    const page = await paginate<PrismaticInstanceRow>(async (after) => {
-      const data = await graphql<{
-        instances: {
-          nodes: PrismaticInstanceRow[];
-          pageInfo: { hasNextPage: boolean; endCursor: string | null };
-        };
-      }>(LIST_INSTANCES, { after, integration: integrationId });
-      return data.instances;
-    });
-    rows.push(...page.filter(isDashboardInstance));
-  }
-  return rows;
+  const pages = await Promise.all(
+    integrationIds.map((integrationId) =>
+      paginate<PrismaticInstanceRow>(async (after) => {
+        const data = await graphql<{
+          instances: {
+            nodes: PrismaticInstanceRow[];
+            pageInfo: { hasNextPage: boolean; endCursor: string | null };
+          };
+        }>(LIST_INSTANCES, { after, integration: integrationId });
+        return data.instances;
+      })
+    )
+  );
+  return pages.flat().filter(isDashboardInstance);
 }

@@ -1,6 +1,7 @@
 import { config, useMockData } from "../config.js";
 import { retainSnapshots, setLastSweepAt } from "./cache.js";
 import {
+  ensureInstanceRegistry,
   loadDashboardInstanceTargets,
   refreshInstanceLight,
   rollingRefreshTickMs,
@@ -15,7 +16,9 @@ let tickTimer: ReturnType<typeof setTimeout> | null = null;
 let listRefreshTimer: ReturnType<typeof setInterval> | null = null;
 
 async function reloadQueue(): Promise<void> {
-  queue = await loadDashboardInstanceTargets();
+  await ensureInstanceRegistry();
+  const targets = await loadDashboardInstanceTargets();
+  queue = targets;
   retainSnapshots(queue.map((t) => t.row.id));
   if (queue.length === 0) {
     queueIndex = 0;
@@ -61,10 +64,15 @@ export function startRollingRefreshWorker(): void {
 
   void (async () => {
     try {
-      await runFullSweep();
+      await ensureInstanceRegistry();
+      setLastSweepAt(new Date().toISOString());
     } catch (err) {
-      console.error("[support-dashboard] Initial sweep failed:", err);
+      console.error("[support-dashboard] Initial instance list failed:", err);
     }
+
+    void runFullSweep().catch((err) => {
+      console.error("[support-dashboard] Initial sweep failed:", err);
+    });
 
     try {
       await reloadQueue();

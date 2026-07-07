@@ -17,6 +17,8 @@ export interface SnapshotBuildOptions {
   maxSupdashLogPages?: number;
   /** How far back to query Prismatic (days). */
   lookbackDays?: number;
+  /** Pre-fetched logs (skips fetch when provided, including empty array). */
+  logs?: import("../prismatic/executions.js").LogNode[];
 }
 
 function buildFlowStatuses(
@@ -89,7 +91,9 @@ export async function buildSnapshotFromExecutions(
 
   let supdashIssues: ActiveIssue[] = [];
   const logPages = options?.maxSupdashLogPages ?? 10;
-  if (logPages > 0) {
+  if (options?.logs) {
+    supdashIssues = issuesFromSupdashLogs(options.logs);
+  } else if (logPages > 0) {
     const logs = await fetchRecentLogsForInstance(row.id, logPages, lookbackDays);
     supdashIssues = issuesFromSupdashLogs(logs);
   }

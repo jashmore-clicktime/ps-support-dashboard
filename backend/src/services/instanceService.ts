@@ -6,6 +6,7 @@ import {
   fetchInstanceMeta,
   fetchInstanceConfigVariables,
   fetchIntegrationConfigPageMap,
+  fetchRecentLogsForInstance,
 } from "../prismatic/executions.js";
 import {
   isDashboardInstance,
@@ -13,11 +14,16 @@ import {
   listInstancesForIntegrations,
   type PrismaticInstanceRow,
 } from "../prismatic/queries.js";
+import { mapWithConcurrency } from "../util/asyncPool.js";
 import {
   getAllSnapshots,
+  getInstanceRegistry,
+  getInstanceRegistryLoadedAt,
   getLastSweepAt,
   getSnapshot,
   retainSnapshots,
+  rowFromRegistry,
+  setInstanceRegistry,
   setLastSweepAt,
   setSnapshot,
   setSweepInProgress,
@@ -30,8 +36,15 @@ import { enrichInstanceDetail } from "./flowDetail.js";
 import type { InstanceDetail, InstanceSnapshot } from "./types.js";
 import { issuesWithinDays } from "./types.js";
 
-const QUICK_EXEC_PAGES = 5;
 const DEEP_EXEC_PAGES = 15;
+
+let registryRefreshChain: Promise<void> = Promise.resolve();
+
+function registryIsFresh(): boolean {
+  const loadedAt = getInstanceRegistryLoadedAt();
+  if (!loadedAt || getInstanceRegistry().length === 0) return false;
+  return Date.now() - new Date(loadedAt).getTime() < config.instanceRegistryMaxAgeMs;
+}
 
 export interface DashboardInstanceTarget {
   row: PrismaticInstanceRow;
@@ -70,24 +83,46 @@ function instanceRowFromMeta(meta: Awaited<ReturnType<typeof fetchInstanceMeta>>
 
 export async function loadDashboardInstanceTargets(): Promise<DashboardInstanceTarget[]> {
   const integrations = await listDashboardIntegrations();
+  if (integrations.length === 0) return [];
+
+  const rows = await listInstancesForIntegrations(integrations.map((i) => i.id));
   const targets: DashboardInstanceTarget[] = [];
 
-  for (const integration of integrations) {
-    const mod = moduleForIntegration(integration.id, integration.name);
+  for (const row of rows) {
+    const mod = moduleForIntegration(row.integration.id, row.integration.name);
     if (!mod) {
       console.warn(
-        `[support-dashboard] No module registered for integration ${integration.name} (${integration.id})`
+        `[support-dashboard] No module registered for integration ${row.integration.name} (${row.integration.id})`
       );
       continue;
     }
-
-    const rows = await listInstancesForIntegrations([integration.id]);
-    for (const row of rows) {
-      targets.push({ row, mod });
-    }
+    targets.push({ row, mod });
   }
 
   return targets;
+}
+
+/** Fast Prismatic list — customer names only, no executions/logs. */
+export async function refreshInstanceRegistry(): Promise<PrismaticInstanceRow[]> {
+  const targets = await loadDashboardInstanceTargets();
+  const rows = targets.map((t) => t.row);
+  setInstanceRegistry(rows);
+  retainSnapshots(rows.map((r) => r.id));
+  return rows;
+}
+
+/** Ensure registry is populated; dedupes concurrent callers. */
+export function ensureInstanceRegistry(): Promise<PrismaticInstanceRow[]> {
+  if (registryIsFresh()) {
+    return Promise.resolve(getInstanceRegistry());
+  }
+
+  const next = registryRefreshChain.then(() => refreshInstanceRegistry());
+  registryRefreshChain = next.then(
+    () => undefined,
+    () => undefined
+  );
+  return next;
 }
 
 /** Light background refresh: flow health + [SUPDASH] issues from instance logs (24h). */
@@ -96,14 +131,21 @@ export async function refreshInstanceLight(
   mod: IntegrationModule
 ): Promise<void> {
   const lookbackDays = config.overviewLookbackDays;
-  const executions = await fetchInstanceExecutionsForSnapshot(
-    row.id,
-    QUICK_EXEC_PAGES,
-    lookbackDays
-  );
+  const execPages = config.overviewExecPages;
+  const logPages = config.overviewLogPages;
+
+  const [executions, logs] = await Promise.all([
+    fetchInstanceExecutionsForSnapshot(row.id, execPages, lookbackDays),
+    logPages > 0
+      ? fetchRecentLogsForInstance(row.id, logPages, lookbackDays)
+      : Promise.resolve([]),
+  ]);
+
   const snapshot = await buildSnapshotFromExecutions(row, mod, executions, {
-    maxSupdashLogPages: 10,
+    maxExecPages: execPages,
+    maxSupdashLogPages: 0,
     lookbackDays,
+    logs,
   });
   setSnapshot(snapshot);
 }
@@ -146,14 +188,17 @@ export async function runFullSweep(): Promise<void> {
         console.warn(
           `[support-dashboard] No dashboard instances found in category "${config.integrationCategory}". Add label dashboard:enabled in Prismatic, or set DASHBOARD_INTEGRATION_NAMES in .env for local dev.`
         );
+        setInstanceRegistry([]);
         retainSnapshots([]);
         setLastSweepAt(refreshedAt);
         return;
       }
 
-      for (const { row, mod } of targets) {
+      setInstanceRegistry(targets.map((t) => t.row), refreshedAt);
+
+      await mapWithConcurrency(targets, config.sweepConcurrency, async ({ row, mod }) => {
         await refreshInstanceLight(row, mod);
-      }
+      });
 
       retainSnapshots(targets.map((t) => t.row.id));
       setLastSweepAt(refreshedAt);
@@ -177,8 +222,25 @@ export function listInstanceRows(filters: {
   system?: string;
   customer?: string;
 }): { instances: ReturnType<typeof snapshotToRow>[]; refreshedAt: string } {
-  const refreshedAt = getLastSweepAt() ?? new Date().toISOString();
-  let rows = getAllSnapshots().map((s) => snapshotToRow(s, refreshedAt));
+  const refreshedAt =
+    getLastSweepAt() ?? getInstanceRegistryLoadedAt() ?? new Date().toISOString();
+
+  const registry = getInstanceRegistry();
+  const seen = new Set<string>();
+  let rows =
+    registry.length > 0
+      ? registry.map((row) => {
+          seen.add(row.id);
+          return rowFromRegistry(row, refreshedAt);
+        })
+      : getAllSnapshots().map((s) => snapshotToRow(s, refreshedAt));
+
+  for (const snapshot of getAllSnapshots()) {
+    if (!seen.has(snapshot.instanceId)) {
+      rows.push(snapshotToRow(snapshot, refreshedAt));
+    }
+  }
+
   if (filters.system) {
     rows = rows.filter((r) => r.system === filters.system);
   }
@@ -193,8 +255,23 @@ export function listInstanceRows(filters: {
   return { instances: rows, refreshedAt };
 }
 
+export async function listInstanceRowsAsync(filters: {
+  system?: string;
+  customer?: string;
+}): Promise<{ instances: ReturnType<typeof snapshotToRow>[]; refreshedAt: string }> {
+  await ensureInstanceRegistry();
+  return listInstanceRows(filters);
+}
+
 export function listSystems(): string[] {
-  return [...new Set(getAllSnapshots().map((s) => s.system))].sort();
+  const fromRegistry = getInstanceRegistry().map((r) => r.integration.name);
+  const fromSnapshots = getAllSnapshots().map((s) => s.system);
+  return [...new Set([...fromRegistry, ...fromSnapshots])].sort();
+}
+
+export async function listSystemsAsync(): Promise<string[]> {
+  await ensureInstanceRegistry();
+  return listSystems();
 }
 
 export async function getInstanceDetail(

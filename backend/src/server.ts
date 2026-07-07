@@ -14,7 +14,9 @@ import { getInstanceDetail as getMockInstanceDetail } from "./mock/detail.js";
 import {
   getInstanceDetail as getLiveInstanceDetail,
   listInstanceRows,
-  listSystems as listLiveSystems,
+  listInstanceRowsAsync,
+  listSystems,
+  listSystemsAsync,
   refreshInstanceRow,
   runFullSweep,
 } from "./services/instanceService.js";
@@ -53,7 +55,7 @@ api.get("/instances", async (req, res) => {
   }
 
   try {
-    res.json(listInstanceRows({ system, customer }));
+    res.json(await listInstanceRowsAsync({ system, customer }));
   } catch (err) {
     res.status(500).json({
       error: err instanceof Error ? err.message : "Failed to list instances",
@@ -61,12 +63,18 @@ api.get("/instances", async (req, res) => {
   }
 });
 
-api.get("/systems", (_req, res) => {
+api.get("/systems", async (_req, res) => {
   if (mock) {
     res.json({ systems: getMockSystems() });
     return;
   }
-  res.json({ systems: listLiveSystems() });
+  try {
+    res.json({ systems: await listSystemsAsync() });
+  } catch (err) {
+    res.status(500).json({
+      error: err instanceof Error ? err.message : "Failed to list systems",
+    });
+  }
 });
 
 api.get("/instances/:id", async (req, res) => {
@@ -103,7 +111,7 @@ api.post("/sweep", async (_req, res) => {
   }
   try {
     await runFullSweep();
-    res.json(listInstanceRows({}));
+    res.json(await listInstanceRowsAsync({}));
   } catch (err) {
     res.status(500).json({
       error: err instanceof Error ? err.message : "Sweep failed",

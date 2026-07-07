@@ -1,8 +1,11 @@
 import type { InstanceHealthRow } from "../types.js";
 import { worstHealth } from "./health.js";
 import { issuesWithinWindow, type InstanceSnapshot } from "./types.js";
+import type { PrismaticInstanceRow } from "../prismatic/queries.js";
 
 const snapshots = new Map<string, InstanceSnapshot>();
+let instanceRegistry: PrismaticInstanceRow[] = [];
+let instanceRegistryLoadedAt: string | null = null;
 let lastSweepAt: string | null = null;
 let sweepInProgress = false;
 
@@ -16,6 +19,40 @@ export function getAllSnapshots(): InstanceSnapshot[] {
 
 export function setSnapshot(snapshot: InstanceSnapshot): void {
   snapshots.set(snapshot.instanceId, snapshot);
+}
+
+export function getInstanceRegistry(): PrismaticInstanceRow[] {
+  return instanceRegistry;
+}
+
+export function getInstanceRegistryLoadedAt(): string | null {
+  return instanceRegistryLoadedAt;
+}
+
+export function setInstanceRegistry(rows: PrismaticInstanceRow[], loadedAt = new Date().toISOString()): void {
+  instanceRegistry = rows;
+  instanceRegistryLoadedAt = loadedAt;
+}
+
+export function rowFromRegistry(
+  row: PrismaticInstanceRow,
+  refreshedAt: string
+): InstanceHealthRow {
+  const snapshot = getSnapshot(row.id);
+  if (snapshot) return snapshotToRow(snapshot, refreshedAt);
+
+  return {
+    instanceId: row.id,
+    customerId: row.customer.id,
+    customerName: row.customer.name,
+    customerExternalId: row.customer.externalId ?? "",
+    system: row.integration.name,
+    status: "grey",
+    affectedCount: 0,
+    lastActivityAt: row.lastExecutedAt,
+    issues24h: 0,
+    lastRefreshedAt: refreshedAt,
+  };
 }
 
 /** Drop cached snapshots whose ids are not in the current sweep set. */
