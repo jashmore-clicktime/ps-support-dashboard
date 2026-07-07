@@ -22,12 +22,12 @@ export const config = {
   get sweepIntervalMs() {
     return Number(process.env.SWEEP_INTERVAL_MS ?? 10 * 60 * 1000);
   },
-  /** Time for the rolling worker to refresh every in-scope instance once (ms). Default 900000 (15 min). */
+  /** Time for the rolling worker to refresh every in-scope instance once (ms). Default 300000 (5 min). */
   get rollingRefreshCycleMs() {
     const raw = Number(
-      process.env.ROLLING_REFRESH_CYCLE_MS ?? process.env.SWEEP_INTERVAL_MS ?? 15 * 60 * 1000
+      process.env.ROLLING_REFRESH_CYCLE_MS ?? process.env.SWEEP_INTERVAL_MS ?? 5 * 60 * 1000
     );
-    return Number.isFinite(raw) && raw > 0 ? raw : 15 * 60 * 1000;
+    return Number.isFinite(raw) && raw > 0 ? raw : 5 * 60 * 1000;
   },
   /** Minimum delay between rolling refreshes when the cycle is spread across many instances (ms). */
   get rollingRefreshMinTickMs() {

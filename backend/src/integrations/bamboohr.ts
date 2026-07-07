@@ -21,8 +21,8 @@ const BAMBOO_EMPLOYEE_ID_PARAM = {
  * Prismatic/dev/prismatic/Integrations/bamboo-hr-export.yml
  */
 export const bambooHrModule: IntegrationModule = {
-  integrationName: "BambooHR Dashboard (JOAN DEV)",
-  displayName: "BambooHR Dashboard (JOAN DEV)",
+  integrationName: "BambooHR",
+  displayName: "BambooHR",
   //integrationName: "BambooHR",
   //displayName: "BambooHR",
   scheduledFlows: [
