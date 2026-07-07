@@ -13,6 +13,8 @@ export interface InvokeParamDef {
 
 export type FlowActionKind = "run" | "view";
 
+export type DetailSection = "primary" | "support";
+
 export interface ResponseViewConfig {
   renderer: "json";
   /** Dot path into parsed JSON body; omit for the full response. */
@@ -61,6 +63,11 @@ export interface MonitoredFlowRef {
   /** Default `run`. `view` shows the webhook JSON response in a modal. */
   actionKind?: FlowActionKind;
   responseView?: ResponseViewConfig;
+  /**
+   * Instance detail placement. Default: `primary` for scheduled/event flows,
+   * `support` for on-demand flows (shown as Additional Support Actions tiles).
+   */
+  detailSection?: DetailSection;
 }
 
 export interface AdditionalActionDef {

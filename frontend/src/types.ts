@@ -61,6 +61,8 @@ export interface AdditionalAction {
   invokeFlowName?: string;
   actionKind?: FlowActionKind;
   responseView?: ResponseViewConfig;
+  /** When set, invoke via POST /flows/:flowKey/run instead of /actions/:id/run. */
+  flowKey?: string;
 }
 
 export type EntityType =

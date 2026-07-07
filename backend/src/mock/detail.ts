@@ -1,5 +1,6 @@
 import type {
   ActiveIssue,
+  AdditionalAction,
   ConfigGroup,
   FlowInvokeParam,
   FlowStatus,
@@ -83,7 +84,7 @@ function mockTriggerableFlows(
     {
       key: "employee-sync",
       label: "Sync All Employees",
-      type: "scheduled",
+      type: "on-demand",
       runDescription: "Run a full employee sync now.",
       invokeFlowName: "Sync External Employees",
     },
@@ -139,6 +140,24 @@ function mockTriggerableFlows(
       actionKind: "view" as const,
       responseView: { renderer: "json" as const, dataPath: "data" },
     },
+    {
+      key: "util-test-bhr-connection",
+      label: "Test BambooHR Connection",
+      type: "on-demand",
+      runDescription: "Verify the BambooHR API connection for this instance.",
+      invokeFlowName: "Util: Test BambooHR Connection",
+      actionKind: "view" as const,
+      responseView: { renderer: "json" as const, dataPath: "data" },
+    },
+    {
+      key: "util-test-ct-connection",
+      label: "Test ClickTime Connection",
+      type: "on-demand",
+      runDescription: "Verify the ClickTime API connection for this instance.",
+      invokeFlowName: "Util: Test ClickTime Connection",
+      actionKind: "view" as const,
+      responseView: { renderer: "json" as const, dataPath: "data" },
+    },
   ];
 
   return defs.map((d) => {
@@ -157,13 +176,34 @@ function mockTriggerableFlows(
   });
 }
 
+function mockDetailFlows(
+  overrides: Partial<Record<string, Partial<FlowStatus>>> = {}
+): Pick<InstanceDetail, "flows" | "additionalActions"> {
+  const all = mockTriggerableFlows(overrides);
+  const flows = all.filter((f) => f.type === "scheduled" || f.type === "event-driven");
+  const additionalActions: AdditionalAction[] = all
+    .filter((f) => f.type === "on-demand")
+    .map((f) => ({
+      id: f.key,
+      flowKey: f.key,
+      label: f.label,
+      description: f.runDescription ?? "",
+      invokeParams: f.invokeParams ?? [],
+      runnable: f.runnable ?? false,
+      invokeFlowName: f.invokeFlowName,
+      actionKind: f.actionKind,
+      responseView: f.responseView,
+    }));
+  return { flows, additionalActions };
+}
+
 const DETAILS: Record<string, InstanceDetail> = {
   inst_1000: {
     instanceId: "inst_1000",
     customerName: "Acme Corp",
     customerExternalId: "CT-4000",
     system: "BambooHR",
-    flows: mockTriggerableFlows(),
+    ...mockDetailFlows(),
     activeIssues: [],
     configGroups: sampleConfigGroups({
       earliestTimeOffDate: "2024-01-01",
@@ -183,7 +223,7 @@ const DETAILS: Record<string, InstanceDetail> = {
     customerName: "Initech LLC",
     customerExternalId: "CT-4001",
     system: "BambooHR",
-    flows: mockTriggerableFlows({
+    ...mockDetailFlows({
       "user-event": {
         status: "error",
         lastSuccessAt: minutesAgo(210),
@@ -197,7 +237,6 @@ const DETAILS: Record<string, InstanceDetail> = {
         status: "ok",
       },
     }),
-    additionalActions: [],
     activeIssues: [
       {
         entityId: "emp:10482",
@@ -244,7 +283,7 @@ const DETAILS: Record<string, InstanceDetail> = {
     customerName: "Wayne Enterprises",
     customerExternalId: "CT-4010",
     system: "BambooHR",
-    flows: mockTriggerableFlows({
+    ...mockDetailFlows({
       "user-event": {
         status: "error",
         lastSuccessAt: minutesAgo(600),
@@ -258,7 +297,6 @@ const DETAILS: Record<string, InstanceDetail> = {
         nextRunAt: minutesFromNow(20),
       },
     }),
-    additionalActions: [],
     activeIssues: [
       {
         entityId: "instance",
@@ -289,7 +327,7 @@ export function getInstanceDetail(instanceId: string): InstanceDetail | null {
     customerName: `Customer ${n}`,
     customerExternalId: `CT-${4000 + (n - 1000)}`,
     system: "BambooHR",
-    flows: mockTriggerableFlows({
+    ...mockDetailFlows({
       "user-event": {
         lastSuccessAt: minutesAgo((n % 7) * 30 + 10),
         lastRunAt: minutesAgo((n % 7) * 30 + 10),
@@ -303,7 +341,6 @@ export function getInstanceDetail(instanceId: string): InstanceDetail | null {
         status: "ok",
       },
     }),
-    additionalActions: [],
     activeIssues: [],
     configGroups: sampleConfigGroups({
       timeOffDisabled: n % 5 === 0,

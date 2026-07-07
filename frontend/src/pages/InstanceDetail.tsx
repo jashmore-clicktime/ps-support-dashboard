@@ -214,13 +214,29 @@ export function InstanceDetail() {
 
   async function onRunAction(action: AdditionalAction) {
     if (!id || runningFlowKey || runningActionId) return;
+    const params = actionParams[action.id] ?? emptyParams(action.invokeParams);
+
+    if (action.flowKey) {
+      setRunningFlowKey(action.flowKey);
+      try {
+        const result = await runMonitoredFlow(id, action.flowKey, params);
+        applyRunResult(result.flows, result.additionalActions, result.lastRefreshedAt);
+        if (result.view) {
+          setJsonView(result.view);
+        } else {
+          showNotice(result.message);
+        }
+      } catch (e: unknown) {
+        showNotice(e instanceof Error ? e.message : "Action failed", true);
+      } finally {
+        setRunningFlowKey(null);
+      }
+      return;
+    }
+
     setRunningActionId(action.id);
     try {
-      const result = await runAdditionalAction(
-        id,
-        action.id,
-        actionParams[action.id] ?? emptyParams(action.invokeParams)
-      );
+      const result = await runAdditionalAction(id, action.id, params);
       applyRunResult(result.flows, result.additionalActions, result.lastRefreshedAt);
       if (result.view) {
         setJsonView(result.view);
@@ -387,11 +403,10 @@ export function InstanceDetail() {
         </section>
 
         <section className="card">
-          <h2 className="card-title">Flows</h2>
+          <h2 className="card-title">Primary Flows</h2>
           <p className="card-lead">
-            Scheduled and event-driven headwaters plus on-demand flows support can
-            trigger. Use <strong>Run Now</strong> to start a flow, or{" "}
-            <strong>View</strong> to fetch read-only data.
+            Scheduled and event-driven headwaters — health, last run, and next run.
+            Use <strong>Run Now</strong> on scheduled flows to trigger early.
           </p>
           <table className="mini-table flow-table flow-table--actions">
             <thead>
@@ -426,24 +441,39 @@ export function InstanceDetail() {
 
         {additionalActions.length > 0 && (
           <section className="card">
-            <h2 className="card-title">Additional Actions</h2>
+            <h2 className="card-title">Additional Support Actions</h2>
+            <p className="card-lead">
+              On-demand syncs, troubleshooting views, and connection tests.
+            </p>
             <div className="action-grid">
-              {additionalActions.map((action) => (
-                <AdditionalActionCard
-                  key={action.id}
-                  action={action}
-                  params={actionParams[action.id] ?? emptyParams(action.invokeParams)}
-                  onParamChange={(key, value) =>
-                    setActionParams((prev) => ({
-                      ...prev,
-                      [action.id]: { ...prev[action.id], [key]: value },
-                    }))
-                  }
-                  onRun={() => void onRunAction(action)}
-                  running={runningActionId === action.id}
-                  disabled={anyRunning && runningActionId !== action.id}
-                />
-              ))}
+              {additionalActions.map((action) => {
+                const running = action.flowKey
+                  ? runningFlowKey === action.flowKey
+                  : runningActionId === action.id;
+                const blocked =
+                  anyRunning &&
+                  !running &&
+                  (action.flowKey
+                    ? runningFlowKey !== action.flowKey
+                    : runningActionId !== action.id);
+
+                return (
+                  <AdditionalActionCard
+                    key={action.id}
+                    action={action}
+                    params={actionParams[action.id] ?? emptyParams(action.invokeParams)}
+                    onParamChange={(key, value) =>
+                      setActionParams((prev) => ({
+                        ...prev,
+                        [action.id]: { ...prev[action.id], [key]: value },
+                      }))
+                    }
+                    onRun={() => void onRunAction(action)}
+                    running={running}
+                    disabled={blocked}
+                  />
+                );
+              })}
             </div>
           </section>
         )}

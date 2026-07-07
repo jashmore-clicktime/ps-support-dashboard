@@ -39,15 +39,42 @@ function enrichFlowRunMeta(
   };
 }
 
-function buildDetailFlows(
+function flowToSupportAction(flow: FlowStatus, def: MonitoredFlowDef): AdditionalAction {
+  return {
+    id: flow.key,
+    flowKey: flow.key,
+    label: flow.label,
+    description: flow.runDescription ?? "",
+    invokeParams: flow.invokeParams ?? [],
+    runnable: flow.runnable ?? false,
+    invokeFlowName: flow.invokeFlowName,
+    actionKind: def.actionKind,
+    responseView: def.responseView,
+  };
+}
+
+function buildDetailFlowSets(
   mod: IntegrationModule,
   executions: ExecutionSnapshot[],
-  flowConfigs: Awaited<ReturnType<typeof fetchInstanceFlowConfigs>>
-): FlowStatus[] {
+  flowConfigs: InstanceFlowConfig[]
+): { primaryFlows: FlowStatus[]; supportActions: AdditionalAction[] } {
   const defs = triggerableFlowsForModule(mod);
-  return defs.map((def) =>
-    enrichFlowRunMeta(buildFlowStatus(def, executions), def, flowConfigs)
-  );
+  const enriched = defs.map((def) => ({
+    def,
+    flow: enrichFlowRunMeta(buildFlowStatus(def, executions), def, flowConfigs),
+  }));
+
+  const primaryFlows = enriched
+    .filter((e) => e.def.detailSection === "primary")
+    .map((e) => e.flow);
+  const supportActions = [
+    ...enriched
+      .filter((e) => e.def.detailSection === "support")
+      .map((e) => flowToSupportAction(e.flow, e.def)),
+    ...additionalActionsForModule(mod, flowConfigs),
+  ];
+
+  return { primaryFlows, supportActions };
 }
 
 export function additionalActionsForModule(
@@ -104,10 +131,16 @@ export async function enrichInstanceDetail(
   }
 
   const flowConfigs = await resolveFlowConfigs(detail.instanceId, options?.flowConfigs);
+  const { primaryFlows, supportActions } = buildDetailFlowSets(
+    mod,
+    executions,
+    flowConfigs
+  );
+
   return {
     ...detail,
-    flows: buildDetailFlows(mod, executions, flowConfigs),
-    additionalActions: additionalActionsForModule(mod, flowConfigs),
+    flows: primaryFlows,
+    additionalActions: supportActions,
   };
 }
 

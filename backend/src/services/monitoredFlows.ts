@@ -1,5 +1,5 @@
 import type { IntegrationModule, MonitoredFlowRef, ResponseViewConfig } from "../integrations/types.js";
-import type { FlowActionKind } from "../integrations/types.js";
+import type { DetailSection, FlowActionKind } from "../integrations/types.js";
 
 export type FlowDisplayType = "scheduled" | "event-driven" | "on-demand";
 
@@ -21,6 +21,7 @@ export interface MonitoredFlowDef {
   activityFlows: string[];
   actionKind: FlowActionKind;
   responseView?: ResponseViewConfig;
+  detailSection: DetailSection;
 }
 
 function resolveActivityFlows(
@@ -32,6 +33,10 @@ function resolveActivityFlows(
   if (f.activityFlows?.length) return f.activityFlows;
   if (type === "on-demand") return [runMatch];
   return [flowNameMatch];
+}
+
+function defaultDetailSection(type: FlowDisplayType): DetailSection {
+  return type === "on-demand" ? "support" : "primary";
 }
 
 function refToDef(
@@ -59,6 +64,7 @@ function refToDef(
     expectedIntervalMs:
       type === "scheduled" && f.cron ? cronToIntervalMs(f.cron) : undefined,
     cron: type === "scheduled" ? f.cron : undefined,
+    detailSection: f.detailSection ?? defaultDetailSection(type),
   };
 }
 
