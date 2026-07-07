@@ -30,7 +30,6 @@ export const bambooHrModule: IntegrationModule = {
       key: "timeoff-sync",
       match: "On Timer Sync External TimeOff",
       label: "Sync TimeOff For All Employees",
-      cron: "0 */3 * * *",
       runDescription:
         "Run the scheduled timeoff sync now instead of waiting for the next timer.",
       activityFlows: [
@@ -50,11 +49,7 @@ export const bambooHrModule: IntegrationModule = {
       allowManualRun: false,
       runDescription:
         "Fires when BambooHR sends employee create/update webhooks — not manually runnable (payload would be stale).",
-      activityFlows: [
-        "On BHR New or Updated Employees",
-        "Map External Employee",
-        "Upsert User in ClickTime",
-      ],
+      activityFlows: ["On BHR New or Updated Employees"],
     },
   ],
   onDemandFlows: [
@@ -101,7 +96,7 @@ export const bambooHrModule: IntegrationModule = {
       match: "Util: Get BHR Employee",
       label: "View BHR Employee",
       actionKind: "view",
-      responseView: { renderer: "json", dataPath: "data" },
+      responseView: { renderer: "json" },
       runDescription:
         "View employee data from BambooHR for troubleshooting (by work email or BambooHR employee ID).",
       runParams: [EMAIL_PARAM],
@@ -112,7 +107,7 @@ export const bambooHrModule: IntegrationModule = {
       match: "Util: Get BHR TimeOff",
       label: "View BHR TimeOff",
       actionKind: "view",
-      responseView: { renderer: "json", dataPath: "data" },
+      responseView: { renderer: "json" },
       runDescription:
         "View timeoff data from BambooHR for troubleshooting (by work email or BambooHR employee ID).",
       runParams: [EMAIL_PARAM],
@@ -123,7 +118,7 @@ export const bambooHrModule: IntegrationModule = {
       match: "Util: Test BambooHR Connection",
       label: "Test BambooHR Connection",
       actionKind: "view",
-      responseView: { renderer: "json", dataPath: "data" },
+      responseView: { renderer: "json" },
       runDescription: "Verify the BambooHR API connection for this instance.",
       activityFlows: ["Util: Test BambooHR Connection"],
     },
@@ -132,7 +127,7 @@ export const bambooHrModule: IntegrationModule = {
       match: "Util: Test ClickTime Connection",
       label: "Test ClickTime Connection",
       actionKind: "view",
-      responseView: { renderer: "json", dataPath: "data" },
+      responseView: { renderer: "json" },
       runDescription: "Verify the ClickTime API connection for this instance.",
       activityFlows: ["Util: Test ClickTime Connection"],
     },

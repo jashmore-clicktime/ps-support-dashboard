@@ -1,6 +1,70 @@
 import { lookbackSince } from "../config.js";
-import { graphql, paginate } from "./client.js";
+import { flowMatches } from "../services/monitoredFlows.js";
 import { parseConfigPageKeyMap } from "../services/configDisplay.js";
+import { unwrapStepResults } from "../services/responseView.js";
+import { graphql, paginate } from "./client.js";
+
+export async function fetchLatestFlowStepOutput(
+  instanceId: string,
+  flowNameMatch: string,
+  sinceIso: string
+): Promise<unknown> {
+  const data: {
+    executionResults: {
+      nodes: {
+        id: string;
+        startedAt: string;
+        flow: { name: string };
+        stepResults: {
+          nodes: { stepName: string; resultsUrl: string | null; endedAt: string | null }[];
+        };
+      }[];
+    };
+  } = await graphql(
+    `query RecentExecutionSteps($instance: ID!, $since: DateTime!) {
+      executionResults(
+        instance: $instance
+        startedAt_Gte: $since
+        first: 10
+        sortBy: [{ field: STARTED_AT, direction: DESC }]
+      ) {
+        nodes {
+          id
+          startedAt
+          flow { name }
+          stepResults(first: 50) {
+            nodes { stepName resultsUrl endedAt }
+          }
+        }
+      }
+    }`,
+    { instance: instanceId, since: sinceIso }
+  );
+
+  const execution = data.executionResults.nodes.find((ex) =>
+    flowMatches(ex.flow.name, flowNameMatch)
+  );
+  if (!execution) return null;
+
+  const steps = [...execution.stepResults.nodes]
+    .filter((s) => s.resultsUrl && s.endedAt)
+    .sort((a, b) => new Date(b.endedAt!).getTime() - new Date(a.endedAt!).getTime());
+
+  for (const step of steps) {
+    if (/^trigger$/i.test(step.stepName)) continue;
+    try {
+      const res = await fetch(step.resultsUrl!);
+      if (!res.ok) continue;
+      const parsed = (await res.json()) as unknown;
+      const unwrapped = unwrapStepResults(parsed);
+      if (unwrapped != null) return unwrapped;
+    } catch {
+      continue;
+    }
+  }
+
+  return null;
+}
 
 export interface ExecutionResultNode {
   id: string;

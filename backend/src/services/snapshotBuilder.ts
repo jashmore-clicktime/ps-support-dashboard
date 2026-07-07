@@ -4,8 +4,9 @@ import {
   fetchInstanceExecutionsForSnapshot,
   fetchRecentLogsForInstance,
 } from "../prismatic/executions.js";
+import type { FlowSchedule, InstanceFlowConfig } from "../prismatic/flowInvoke.js";
 import { monitoredFlowsForModule } from "./monitoredFlows.js";
-import { buildFlowStatus } from "./flowTiming.js";
+import { buildFlowStatus, resolveFlowTimingContext } from "./flowTiming.js";
 import { issuesFromSupdashLogs } from "./supdashParser.js";
 import type { ActiveIssue, ExecutionSnapshot, FlowStatus, InstanceSnapshot } from "./types.js";
 import type { PrismaticInstanceRow } from "../prismatic/queries.js";
@@ -19,13 +20,20 @@ export interface SnapshotBuildOptions {
   lookbackDays?: number;
   /** Pre-fetched logs (skips fetch when provided, including empty array). */
   logs?: import("../prismatic/executions.js").LogNode[];
+  flowConfigs?: InstanceFlowConfig[];
+  schedulesByFlowName?: Map<string, FlowSchedule>;
 }
 
 function buildFlowStatuses(
   defs: ReturnType<typeof monitoredFlowsForModule>,
-  executions: ExecutionResultNode[]
+  executions: ExecutionResultNode[],
+  flowConfigs: InstanceFlowConfig[] = [],
+  schedulesByFlowName: Map<string, FlowSchedule> = new Map()
 ): FlowStatus[] {
-  return defs.map((def) => buildFlowStatus(def, executions));
+  return defs.map((def) => {
+    const timing = resolveFlowTimingContext(def, flowConfigs, schedulesByFlowName);
+    return buildFlowStatus(def, executions, timing);
+  });
 }
 
 function instanceLevelIssues(flows: FlowStatus[]): ActiveIssue[] {
@@ -86,7 +94,12 @@ export async function buildSnapshotFromExecutions(
     instanceExecutions = deeper.filter((e) => e.instance.id === row.id);
   }
 
-  const flows = buildFlowStatuses(headwaterDefs, instanceExecutions);
+  const flows = buildFlowStatuses(
+    headwaterDefs,
+    instanceExecutions,
+    options?.flowConfigs ?? [],
+    options?.schedulesByFlowName ?? new Map()
+  );
   const flowIssues = instanceLevelIssues(flows);
 
   let supdashIssues: ActiveIssue[] = [];

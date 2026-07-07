@@ -3,10 +3,11 @@ import { moduleForIntegration } from "../integrations/registry.js";
 import {
   fetchInstanceFlowConfigs,
   findFlowConfigByMatch,
+  type FlowSchedule,
   type InstanceFlowConfig,
 } from "../prismatic/flowInvoke.js";
 import { triggerableFlowsForModule, type MonitoredFlowDef } from "./monitoredFlows.js";
-import { buildFlowStatus } from "./flowTiming.js";
+import { buildFlowStatus, resolveFlowTimingContext } from "./flowTiming.js";
 import { inferInvokeParams } from "./invokeParams.js";
 import type {
   AdditionalAction,
@@ -56,13 +57,21 @@ function flowToSupportAction(flow: FlowStatus, def: MonitoredFlowDef): Additiona
 function buildDetailFlowSets(
   mod: IntegrationModule,
   executions: ExecutionSnapshot[],
-  flowConfigs: InstanceFlowConfig[]
+  flowConfigs: InstanceFlowConfig[],
+  schedulesByFlowName: Map<string, FlowSchedule>
 ): { primaryFlows: FlowStatus[]; supportActions: AdditionalAction[] } {
   const defs = triggerableFlowsForModule(mod);
-  const enriched = defs.map((def) => ({
-    def,
-    flow: enrichFlowRunMeta(buildFlowStatus(def, executions), def, flowConfigs),
-  }));
+  const enriched = defs.map((def) => {
+    const timing = resolveFlowTimingContext(def, flowConfigs, schedulesByFlowName);
+    return {
+      def,
+      flow: enrichFlowRunMeta(
+        buildFlowStatus(def, executions, timing),
+        def,
+        flowConfigs
+      ),
+    };
+  });
 
   const primaryFlows = enriched
     .filter((e) => e.def.detailSection === "primary")
@@ -119,7 +128,10 @@ export async function enrichInstanceDetail(
   integrationId: string,
   system: string,
   executions: ExecutionSnapshot[] = [],
-  options?: { flowConfigs?: InstanceFlowConfig[] }
+  options?: {
+    flowConfigs?: InstanceFlowConfig[];
+    schedulesByFlowName?: Map<string, FlowSchedule>;
+  }
 ): Promise<InstanceDetail> {
   const mod = moduleForIntegration(integrationId, system);
   if (!mod) {
@@ -131,10 +143,12 @@ export async function enrichInstanceDetail(
   }
 
   const flowConfigs = await resolveFlowConfigs(detail.instanceId, options?.flowConfigs);
+  const schedulesByFlowName = options?.schedulesByFlowName ?? new Map();
   const { primaryFlows, supportActions } = buildDetailFlowSets(
     mod,
     executions,
-    flowConfigs
+    flowConfigs,
+    schedulesByFlowName
   );
 
   return {

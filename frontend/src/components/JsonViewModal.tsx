@@ -10,6 +10,7 @@ const JSON_TOKEN =
   /"(?:\\.|[^"\\])*"(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d+)?(?:[eE][+\-]?\d+)?|[{}\[\],]/g;
 
 function formatJson(data: unknown): string {
+  if (data === undefined) return "";
   if (typeof data === "string") {
     const trimmed = data.trim();
     if (trimmed.startsWith("{") || trimmed.startsWith("[")) {

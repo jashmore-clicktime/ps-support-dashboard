@@ -5,7 +5,7 @@ import {
   findFlowConfigByMatch,
   invokeInstanceFlowWebhook,
 } from "../prismatic/flowInvoke.js";
-import { fetchInstanceMeta } from "../prismatic/executions.js";
+import { fetchInstanceMeta, fetchLatestFlowStepOutput } from "../prismatic/executions.js";
 import { triggerableFlowByKey } from "./flowDetail.js";
 import {
   buildInvokePayload,
@@ -17,7 +17,7 @@ import type { AdditionalAction, FlowStatus, FlowViewResult } from "./types.js";
 import { refreshSingleInstance } from "./instanceService.js";
 import { getSnapshot } from "./cache.js";
 import { enrichInstanceDetail } from "./flowDetail.js";
-import { extractViewData } from "./responseView.js";
+import { extractViewData, unwrapStepResults } from "./responseView.js";
 
 const POST_RUN_REFRESH_MS = 2500;
 
@@ -152,6 +152,7 @@ export async function runInstanceFlowAction(
   }
 
   const payload = buildInvokePayload(target.invokeParams, options.params ?? {});
+  const invokeStartedAt = Date.now();
   const { status, bodyText } = await invokeInstanceFlowWebhook(config.webhookUrl, payload);
 
   if (status < 200 || status >= 300) {
@@ -161,14 +162,23 @@ export async function runInstanceFlowAction(
   }
 
   if (target.actionKind === "view") {
-    const data = extractViewData(bodyText, target.responseView);
+    let data = extractViewData(bodyText, target.responseView);
+    if (data == null) {
+      const sinceIso = new Date(invokeStartedAt - 5000).toISOString();
+      const fromExecution = await fetchLatestFlowStepOutput(
+        instanceId,
+        config.flowName,
+        sinceIso
+      );
+      data = unwrapStepResults(fromExecution);
+    }
     const base = await buildRunFlowResult(instanceId, meta, target, bodyText, false);
     return {
       ...base,
       view: {
         renderer: "json",
         title: target.label,
-        data,
+        data: data ?? { error: "No response data from flow" },
       },
     };
   }

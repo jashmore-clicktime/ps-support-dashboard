@@ -3,7 +3,8 @@ import { fetchExecutionResultsForInstance } from "../src/prismatic/executions.js
 import { listDashboardIntegrations, listInstancesForIntegrations } from "../src/prismatic/queries.js";
 import { moduleForIntegration } from "../src/integrations/registry.js";
 import { triggerableFlowsForModule } from "../src/services/monitoredFlows.js";
-import { buildFlowStatus } from "../src/services/flowTiming.js";
+import { fetchInstanceFlowTimingData } from "../src/prismatic/flowInvoke.js";
+import { buildFlowStatus, resolveFlowTimingContext } from "../src/services/flowTiming.js";
 
 async function main() {
   const integrations = await listDashboardIntegrations();
@@ -25,7 +26,18 @@ async function main() {
   }
 
   const execs = await fetchExecutionResultsForInstance(row.id, 5);
+  const timingData = await fetchInstanceFlowTimingData(row.id);
   console.log("Total execs:", execs.length);
+  console.log(
+    "Timer schedule:",
+    [...timingData.schedulesByFlowName.values()].find((s) =>
+      s.flowName.includes("On Timer Sync")
+    )
+  );
+  const timerConfig = timingData.flowConfigs.find((c) =>
+    c.flowName.includes("On Timer Sync")
+  );
+  console.log("Timer lastExecutedAt:", timerConfig?.lastExecutedAt ?? "none");
 
   const byFlow = new Map<string, number>();
   for (const e of execs) {
@@ -38,7 +50,12 @@ async function main() {
 
   console.log("\nConfigured flow matches:");
   for (const def of triggerableFlowsForModule(mod)) {
-    const status = buildFlowStatus(def, execs);
+    const timing = resolveFlowTimingContext(
+      def,
+      timingData.flowConfigs,
+      timingData.schedulesByFlowName
+    );
+    const status = buildFlowStatus(def, execs, timing);
     console.log(
       `${def.key} | activityFlows=${def.activityFlows.length} | lastRun=${status.lastRunAt ?? "none"} | nextRun=${status.nextRunAt ?? "none"}`
     );

@@ -13,7 +13,7 @@ export interface MonitoredFlowDef {
   runParams?: import("../integrations/types.js").InvokeParamDef[];
   /** Expected interval between successful runs (ms); scheduled flows only. */
   expectedIntervalMs?: number;
-  /** Cron schedule for scheduled flows (used to compute next run). */
+  /** Cron schedule — populated from the instance's deployed integration, not module config. */
   cron?: string;
   monitorHealth: boolean;
   allowManualRun: boolean;
@@ -61,9 +61,6 @@ function refToDef(
     activityFlows: resolveActivityFlows(f, type, flowNameMatch, runMatch),
     actionKind: f.actionKind ?? "run",
     responseView: f.responseView,
-    expectedIntervalMs:
-      type === "scheduled" && f.cron ? cronToIntervalMs(f.cron) : undefined,
-    cron: type === "scheduled" ? f.cron : undefined,
     detailSection: f.detailSection ?? defaultDetailSection(type),
   };
 }
@@ -89,7 +86,18 @@ export function monitoredFlowsForModule(mod: IntegrationModule): MonitoredFlowDe
 }
 
 export function flowMatches(flowName: string, match: string): boolean {
-  return flowName.includes(match) || flowName === match;
+  if (flowName === match) return true;
+  if (!flowName.includes(match)) return false;
+
+  // Reject prefix collisions like "…Employee" matching "…Employees".
+  if (flowName.startsWith(match)) {
+    const rest = flowName.slice(match.length);
+    if (!rest) return true;
+    if (/[A-Za-z]$/.test(match) && /^[a-z]/.test(rest)) return false;
+    return true;
+  }
+
+  return true;
 }
 
 export function executionFlowName(ex: {
@@ -113,10 +121,11 @@ export function relevantExecutionsForDef<
 }
 
 /**
- * Executions used for scheduled last/next run — headwater timer only, not child flows.
- * Child activity can continue for hours after the timer fires.
+ * Executions used for last/next run — headwater only, not child flows.
+ * Child flows (e.g. Map External Employee) run from many triggers and would
+ * misreport webhook / timer last-run times.
  */
-export function scheduleTimingExecutionsForDef<
+export function headwaterTimingExecutionsForDef<
   T extends { startedAt: string; flowName?: string; flow?: { name: string } },
 >(def: MonitoredFlowDef, executions: T[]): T[] {
   return executions
@@ -126,23 +135,41 @@ export function scheduleTimingExecutionsForDef<
     );
 }
 
+/** @deprecated use headwaterTimingExecutionsForDef */
+export const scheduleTimingExecutionsForDef = headwaterTimingExecutionsForDef;
+
 /** Pick execution list for last/next run display and overdue checks. */
 export function timingExecutionsForDef<
   T extends { startedAt: string; flowName?: string; flow?: { name: string } },
 >(def: MonitoredFlowDef, executions: T[]): T[] {
-  if (def.type === "scheduled") {
-    return scheduleTimingExecutionsForDef(def, executions);
+  if (def.type === "scheduled" || def.type === "event-driven") {
+    return headwaterTimingExecutionsForDef(def, executions);
   }
   return relevantExecutionsForDef(def, executions);
 }
 
-/** Rough interval from common cron patterns (BambooHR TimeOff: every 3h). */
+/** Rough interval from common cron patterns. */
 export function cronToIntervalMs(cron: string): number {
   const parts = cron.trim().split(/\s+/);
   if (parts.length < 5) return 3 * 60 * 60 * 1000;
   const hourField = parts[1];
-  const m = hourField.match(/^\*\/(\d+)$/);
-  if (m) return Number(m[1]) * 60 * 60 * 1000;
+  const stepMatch = hourField.match(/^\*\/(\d+)$/);
+  if (stepMatch) return Number(stepMatch[1]) * 60 * 60 * 1000;
+  if (hourField.includes(",")) {
+    const hours = hourField
+      .split(",")
+      .map(Number)
+      .filter((n) => Number.isFinite(n))
+      .sort((a, b) => a - b);
+    if (hours.length >= 2) {
+      let minGap = 24;
+      for (let i = 1; i < hours.length; i++) minGap = Math.min(minGap, hours[i] - hours[i - 1]);
+      minGap = Math.min(minGap, 24 - hours[hours.length - 1] + hours[0]);
+      return minGap * 60 * 60 * 1000;
+    }
+  }
+  const single = Number(hourField);
+  if (Number.isFinite(single)) return 24 * 60 * 60 * 1000;
   return 3 * 60 * 60 * 1000;
 }
 
@@ -155,14 +182,28 @@ export function nextCronRun(cron: string, after = new Date()): Date | null {
   if (!Number.isFinite(minute)) return null;
 
   const hourField = parts[1];
+  let validHours: number[] = [];
+
   const stepMatch = hourField.match(/^\*\/(\d+)$/);
-  if (!stepMatch) return null;
+  if (stepMatch) {
+    const step = Number(stepMatch[1]);
+    if (!Number.isFinite(step) || step <= 0) return null;
+    for (let h = 0; h < 24; h += step) validHours.push(h);
+  } else if (hourField.includes(",")) {
+    validHours = hourField
+      .split(",")
+      .map(Number)
+      .filter((n) => Number.isFinite(n) && n >= 0 && n < 24);
+  } else if (hourField === "*") {
+    validHours = Array.from({ length: 24 }, (_, i) => i);
+  } else {
+    const h = Number(hourField);
+    if (!Number.isFinite(h) || h < 0 || h >= 24) return null;
+    validHours = [h];
+  }
 
-  const step = Number(stepMatch[1]);
-  if (!Number.isFinite(step) || step <= 0 || step > 24 || 24 % step !== 0) return null;
-
-  const validHours: number[] = [];
-  for (let h = 0; h < 24; h += step) validHours.push(h);
+  if (validHours.length === 0) return null;
+  validHours.sort((a, b) => a - b);
 
   const afterMs = after.getTime();
   for (let dayOffset = 0; dayOffset < 3; dayOffset++) {

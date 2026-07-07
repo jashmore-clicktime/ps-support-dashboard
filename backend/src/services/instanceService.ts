@@ -8,7 +8,7 @@ import {
   fetchIntegrationConfigPageMap,
   fetchRecentLogsForInstance,
 } from "../prismatic/executions.js";
-import { fetchInstanceFlowConfigs } from "../prismatic/flowInvoke.js";
+import { fetchInstanceFlowTimingData } from "../prismatic/flowInvoke.js";
 import {
   isDashboardInstance,
   listDashboardIntegrations,
@@ -126,11 +126,15 @@ export async function refreshInstanceLight(
   const execPages = config.overviewExecPages;
   const logPages = config.overviewLogPages;
 
-  const [executions, logs] = await Promise.all([
+  const [executions, logs, timing] = await Promise.all([
     fetchInstanceExecutionsForSnapshot(row.id, execPages, lookbackDays),
     logPages > 0
       ? fetchRecentLogsForInstance(row.id, logPages, lookbackDays)
       : Promise.resolve([]),
+    fetchInstanceFlowTimingData(row.id).catch(() => ({
+      flowConfigs: [],
+      schedulesByFlowName: new Map(),
+    })),
   ]);
 
   const snapshot = await buildSnapshotFromExecutions(row, mod, executions, {
@@ -138,6 +142,8 @@ export async function refreshInstanceLight(
     maxSupdashLogPages: 0,
     lookbackDays,
     logs,
+    flowConfigs: timing.flowConfigs,
+    schedulesByFlowName: timing.schedulesByFlowName,
   });
   setSnapshot(snapshot);
 }
@@ -174,11 +180,15 @@ async function refreshInstanceWithDepth(
   if (!mod) throw new Error(`No integration module for ${meta.integration.name}`);
 
   const row = instanceRowFromMeta(meta);
-  const [executions, logs] = await Promise.all([
+  const [executions, logs, timing] = await Promise.all([
     fetchInstanceExecutionsForSnapshot(meta.id, execPages, lookbackDays),
     logPages > 0
       ? fetchRecentLogsForInstance(meta.id, logPages, lookbackDays)
       : Promise.resolve([]),
+    fetchInstanceFlowTimingData(meta.id).catch(() => ({
+      flowConfigs: [],
+      schedulesByFlowName: new Map(),
+    })),
   ]);
 
   const snapshot = await buildSnapshotFromExecutions(row, mod, executions, {
@@ -186,6 +196,8 @@ async function refreshInstanceWithDepth(
     maxSupdashLogPages: 0,
     lookbackDays,
     logs,
+    flowConfigs: timing.flowConfigs,
+    schedulesByFlowName: timing.schedulesByFlowName,
   });
 
   setSnapshot(snapshot);
@@ -349,7 +361,7 @@ export async function getInstanceDetail(
     };
   }
 
-  const [configGroups, flowConfigs] = await Promise.all([
+  const [configGroups, timing] = await Promise.all([
     fetchInstanceConfigVariables(instanceId)
       .then((vars) =>
         fetchIntegrationConfigPageMap(snapshot.integrationId)
@@ -357,7 +369,10 @@ export async function getInstanceDetail(
           .then((configPageByKey) => buildConfigGroups(mod, vars, configPageByKey))
       )
       .catch(() => [] as ConfigGroup[]),
-    fetchInstanceFlowConfigs(instanceId).catch(() => []),
+    fetchInstanceFlowTimingData(instanceId).catch(() => ({
+      flowConfigs: [],
+      schedulesByFlowName: new Map(),
+    })),
   ]);
 
   const enriched = await enrichInstanceDetail(
@@ -365,7 +380,10 @@ export async function getInstanceDetail(
     snapshot.integrationId,
     snapshot.system,
     snapshot.executions,
-    { flowConfigs }
+    {
+      flowConfigs: timing.flowConfigs,
+      schedulesByFlowName: timing.schedulesByFlowName,
+    }
   );
 
   return { ...enriched, configGroups };

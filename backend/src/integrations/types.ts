@@ -42,6 +42,7 @@ export interface MonitoredFlowRef {
   key: string;
   match: string;
   label: string;
+  /** @deprecated Schedules are read from the instance's deployed integration. */
   cron?: string;
   /** When false, flow appears on the detail page but not in overview health. Default true. */
   monitorHealth?: boolean;
