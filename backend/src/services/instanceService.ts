@@ -117,6 +117,20 @@ export function ensureInstanceRegistry(): Promise<PrismaticInstanceRow[]> {
   return next;
 }
 
+async function fetchLightWithFallback<T>(
+  label: string,
+  instanceId: string,
+  fn: () => Promise<T>,
+  fallback: T
+): Promise<T> {
+  try {
+    return await fn();
+  } catch (err) {
+    console.warn(`[support-dashboard] ${label} failed for ${instanceId}:`, err);
+    return fallback;
+  }
+}
+
 /** Light background refresh: flow health + [SUPDASH] issues from instance logs (24h). */
 export async function refreshInstanceLight(
   row: PrismaticInstanceRow,
@@ -127,9 +141,19 @@ export async function refreshInstanceLight(
   const logPages = config.overviewLogPages;
 
   const [executions, logs, timing] = await Promise.all([
-    fetchInstanceExecutionsForSnapshot(row.id, execPages, lookbackDays),
+    fetchLightWithFallback(
+      "Execution fetch",
+      row.id,
+      () => fetchInstanceExecutionsForSnapshot(row.id, execPages, lookbackDays),
+      []
+    ),
     logPages > 0
-      ? fetchRecentLogsForInstance(row.id, logPages, lookbackDays)
+      ? fetchLightWithFallback(
+          "Log fetch",
+          row.id,
+          () => fetchRecentLogsForInstance(row.id, logPages, lookbackDays),
+          []
+        )
       : Promise.resolve([]),
     fetchInstanceFlowTimingData(row.id).catch(() => ({
       flowConfigs: [],
@@ -224,9 +248,23 @@ export async function runFullSweep(): Promise<void> {
 
       setInstanceRegistry(targets.map((t) => t.row), refreshedAt);
 
+      let refreshFailures = 0;
       await mapWithConcurrency(targets, config.sweepConcurrency, async ({ row, mod }) => {
-        await refreshInstanceLight(row, mod);
+        try {
+          await refreshInstanceLight(row, mod);
+        } catch (err) {
+          refreshFailures++;
+          console.error(
+            `[support-dashboard] Light refresh failed for ${row.customer.name} (${row.id}):`,
+            err
+          );
+        }
       });
+      if (refreshFailures > 0) {
+        console.warn(
+          `[support-dashboard] Full sweep finished with ${refreshFailures}/${targets.length} instance refresh failure(s)`
+        );
+      }
 
       retainSnapshots(targets.map((t) => t.row.id));
       setLastSweepAt(refreshedAt);

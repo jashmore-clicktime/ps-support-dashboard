@@ -29,7 +29,16 @@ export async function fetchHealth(): Promise<{
 
 export async function triggerSweep(): Promise<void> {
   const res = await fetch("/api/sweep", { method: "POST" });
-  if (!res.ok) throw new Error(`Failed to sweep (${res.status})`);
+  if (!res.ok) {
+    let detail = "";
+    try {
+      const body = (await res.json()) as { error?: string };
+      if (body.error) detail = `: ${body.error}`;
+    } catch {
+      /* ignore non-JSON body */
+    }
+    throw new Error(`Failed to sweep (${res.status})${detail}`);
+  }
 }
 
 export async function fetchInstances(filters: {

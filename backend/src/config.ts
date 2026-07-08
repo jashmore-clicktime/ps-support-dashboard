@@ -62,10 +62,10 @@ export const config = {
   get integrationCategory() {
     return process.env.INTEGRATION_CATEGORY?.trim() || "ClickTime Integrations";
   },
-  /** Parallel instance refreshes during a full sweep. Default 4. */
+  /** Parallel instance refreshes during a full sweep. Default 2. */
   get sweepConcurrency() {
-    const raw = Number(process.env.SWEEP_CONCURRENCY ?? 4);
-    return Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 4;
+    const raw = Number(process.env.SWEEP_CONCURRENCY ?? 2);
+    return Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 2;
   },
   /** Execution pages per instance during overview / light refresh. Default 2. */
   get overviewExecPages() {
