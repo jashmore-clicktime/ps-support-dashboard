@@ -144,9 +144,9 @@ export function Overview() {
               <th>Customer</th>
               <th>System</th>
               <th>Health</th>
-              <th>Last activity</th>
+              <th>Activity detected</th>
               <th>Active issues</th>
-              <th>Last refreshed</th>
+              <th>Log inspected</th>
             </tr>
           </thead>
           <tbody>
