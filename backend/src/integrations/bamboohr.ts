@@ -96,7 +96,7 @@ export const bambooHrModule: IntegrationModule = {
       match: "Util: Get BHR Employee",
       label: "View BHR Employee",
       actionKind: "view",
-      responseView: { renderer: "json" },
+      responseView: { renderer: "object" },
       runDescription:
         "View employee data from BambooHR for troubleshooting (by work email or BambooHR employee ID).",
       runParams: [EMAIL_PARAM],

@@ -15,7 +15,7 @@ export type FlowActionKind = "run" | "view";
 
 export type DetailSection = "primary" | "support";
 
-export type ResponseRenderer = "json" | "table";
+export type ResponseRenderer = "json" | "table" | "object";
 
 export interface ResponseViewConfig {
   renderer: ResponseRenderer;

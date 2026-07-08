@@ -203,10 +203,116 @@ function TableView({ data }: { data: unknown }) {
   );
 }
 
+function normalizeObjectEntries(data: unknown): { key: string; value: unknown }[] {
+  if (data == null) return [];
+
+  // Single-element arrays → treat the element as the object.
+  let cur: unknown = data;
+  if (Array.isArray(cur)) {
+    if (cur.length === 1) cur = cur[0];
+    else return [];
+  }
+
+  if (cur != null && typeof cur === "object") {
+    const obj = cur as Record<string, unknown>;
+    for (const wrap of ["results", "data", "recordset", "body"]) {
+      const nested = obj[wrap];
+      if (nested != null && typeof nested === "object" && !Array.isArray(nested)) {
+        return Object.entries(nested as Record<string, unknown>).map(([key, value]) => ({
+          key,
+          value,
+        }));
+      }
+      if (Array.isArray(nested) && nested.length === 1 && nested[0] != null && typeof nested[0] === "object") {
+        return Object.entries(nested[0] as Record<string, unknown>).map(([key, value]) => ({
+          key,
+          value,
+        }));
+      }
+    }
+    return Object.entries(obj).map(([key, value]) => ({ key, value }));
+  }
+
+  return [{ key: "value", value: cur }];
+}
+
+function ObjectView({ data }: { data: unknown }) {
+  const [sortColumn, setSortColumn] = useState<"key" | "value" | null>(null);
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
+  const baseEntries = useMemo(() => normalizeObjectEntries(data), [data]);
+
+  useEffect(() => {
+    setSortColumn(null);
+    setSortDir("asc");
+  }, [data]);
+
+  const entries = useMemo(() => {
+    if (!sortColumn) return baseEntries;
+    const sorted = [...baseEntries].sort((a, b) =>
+      compareSortValues(a[sortColumn], b[sortColumn])
+    );
+    return sortDir === "desc" ? sorted.reverse() : sorted;
+  }, [baseEntries, sortColumn, sortDir]);
+
+  function onSort(col: "key" | "value") {
+    if (sortColumn === col) {
+      setSortDir((d) => (d === "asc" ? "desc" : "asc"));
+      return;
+    }
+    setSortColumn(col);
+    setSortDir("asc");
+  }
+
+  if (baseEntries.length === 0) {
+    return <p className="table-view__empty muted">No fields returned.</p>;
+  }
+
+  return (
+    <div className="table-view__frame">
+      <div className="table-view__scroll">
+        <table className="table-view table-view--object">
+          <thead>
+            <tr>
+              {(["key", "value"] as const).map((col) => {
+                const active = sortColumn === col;
+                const label = col === "key" ? "Field" : "Value";
+                return (
+                  <th key={col}>
+                    <button
+                      type="button"
+                      className={`table-view__sort${active ? " table-view__sort--active" : ""}`}
+                      onClick={() => onSort(col)}
+                    >
+                      <span>{label}</span>
+                      <span className="table-view__sort-icon" aria-hidden>
+                        {active ? (sortDir === "asc" ? "↑" : "↓") : "↕"}
+                      </span>
+                    </button>
+                  </th>
+                );
+              })}
+            </tr>
+          </thead>
+          <tbody>
+            {entries.map((entry) => (
+              <tr key={entry.key}>
+                <td className="table-view__field">{entry.key}</td>
+                <td>{cellText(entry.value)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="table-view__count muted">{entries.length} fields</p>
+    </div>
+  );
+}
+
 export function DataViewModal({ view, onClose }: DataViewModalProps) {
   const renderer: ResponseRenderer = view.renderer ?? "json";
   const text = useMemo(() => formatJson(view.data), [view.data]);
   const [copied, setCopied] = useState(false);
+  const isStructured = renderer === "table" || renderer === "object";
 
   async function onCopy() {
     try {
@@ -221,7 +327,7 @@ export function DataViewModal({ view, onClose }: DataViewModalProps) {
   return (
     <div className="modal-backdrop" onClick={onClose} role="presentation">
       <div
-        className={`modal modal--json${renderer === "table" ? " modal--table" : ""}`}
+        className={`modal modal--json${isStructured ? " modal--table" : ""}`}
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
@@ -249,9 +355,11 @@ export function DataViewModal({ view, onClose }: DataViewModalProps) {
             </button>
           </div>
         </div>
-        <div className={`json-view__body${renderer === "table" ? " json-view__body--table" : ""}`}>
+        <div className={`json-view__body${isStructured ? " json-view__body--table" : ""}`}>
           {renderer === "table" ? (
             <TableView data={view.data} />
+          ) : renderer === "object" ? (
+            <ObjectView data={view.data} />
           ) : (
             <pre className="json-view">
               <JsonHighlight text={text} />

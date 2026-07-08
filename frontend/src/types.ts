@@ -23,7 +23,7 @@ export interface FlowInvokeParam {
 
 export type FlowActionKind = "run" | "view";
 
-export type ResponseRenderer = "json" | "table";
+export type ResponseRenderer = "json" | "table" | "object";
 
 export interface ResponseViewConfig {
   renderer: ResponseRenderer;

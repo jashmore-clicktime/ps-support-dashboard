@@ -128,7 +128,7 @@ function mockTriggerableFlows(
       runDescription: "View employee data from BambooHR for troubleshooting.",
       invokeFlowName: "Util: Get BHR Employee",
       actionKind: "view" as const,
-      responseView: { renderer: "json" as const, dataPath: "data" },
+      responseView: { renderer: "object" as const },
     },
     {
       key: "util-get-bhr-timeoff",

@@ -153,14 +153,25 @@ api.post("/instances/:id/flows/:flowKey/run", async (req, res) => {
                     LastResult: "OK-USER-MAP",
                   },
                 ]
-              : {
-                  ok: true,
-                  data: {
-                    workEmail: "user@example.com",
-                    externalId: "123",
-                    note: "Mock view response — connect Prismatic for live data",
+              : renderer === "object"
+                ? {
+                    id: "226",
+                    firstName: "Joan",
+                    lastName: "Ashmore",
+                    displayName: "Joan Ashmore",
+                    status: "Active",
+                    workEmail: "jashmore@clicktime.com",
+                    hireDate: "2024-03-11",
+                    employmentHistoryStatus: "Full Time",
+                  }
+                : {
+                    ok: true,
+                    data: {
+                      workEmail: "user@example.com",
+                      externalId: "123",
+                      note: "Mock view response — connect Prismatic for live data",
+                    },
                   },
-                },
         },
         flows: detail.flows,
         additionalActions: detail.additionalActions ?? [],
