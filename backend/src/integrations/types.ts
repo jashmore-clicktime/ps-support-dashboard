@@ -15,8 +15,10 @@ export type FlowActionKind = "run" | "view";
 
 export type DetailSection = "primary" | "support";
 
+export type ResponseRenderer = "json" | "table";
+
 export interface ResponseViewConfig {
-  renderer: "json";
+  renderer: ResponseRenderer;
   /** Dot path into parsed JSON body; omit for the full response. */
   dataPath?: string;
 }

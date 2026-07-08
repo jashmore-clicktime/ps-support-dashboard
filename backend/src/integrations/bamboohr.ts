@@ -48,7 +48,7 @@ export const bambooHrModule: IntegrationModule = {
       label: "Employee Event",
       allowManualRun: false,
       runDescription:
-        "Fires when BambooHR sends employee create/update webhooks — not manually runnable (payload would be stale).",
+        "Fires when BambooHR sends employee create/update webhooks — not manually runnable.",
       activityFlows: ["On BHR New or Updated Employees"],
     },
   ],
@@ -58,7 +58,7 @@ export const bambooHrModule: IntegrationModule = {
       match: "Sync External Employees",
       label: "Sync All Employees",
       runDescription:
-        "Run a full employee sync now (same flow invoked on deploy and from the daily status check).",
+        "Run a full employee sync now.  Useful when remapping because of changes made to ClickTime custom fields, divisions, approvers, etc. ",
       activityFlows: [
         "Sync External Employees",
         "Process Chunk (asynch)",
@@ -112,6 +112,16 @@ export const bambooHrModule: IntegrationModule = {
         "View timeoff data from BambooHR for troubleshooting (by work email or BambooHR employee ID).",
       runParams: [EMAIL_PARAM],
       activityFlows: ["Util: Get BHR TimeOff"],
+    },
+    {
+      key: "util-get-user-mappings",
+      match: "Util: Get User Mappings",
+      label: "View Employee ↔ User Mappings",
+      actionKind: "view",
+      responseView: { renderer: "table" },
+      runDescription:
+        "List the latest information about BambooHR Employees mapped to ClickTime Users.",
+      activityFlows: ["Util: Get User Mappings"],
     },
     {
       key: "util-test-bhr-connection",

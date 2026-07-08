@@ -127,22 +127,40 @@ api.post("/instances/:id/flows/:flowKey/run", async (req, res) => {
       res.status(404).json({ error: "instance not found" });
       return;
     }
-    const flow = detail.flows.find((f) => f.key === req.params.flowKey);
+    const flow =
+      detail.flows.find((f) => f.key === req.params.flowKey) ??
+      detail.additionalActions?.find((a) => a.flowKey === req.params.flowKey || a.id === req.params.flowKey);
     if (flow?.actionKind === "view") {
+      const renderer = flow.responseView?.renderer ?? "json";
       res.json({
         ok: true,
         message: `${flow.label} loaded (mock)`,
         view: {
-          renderer: "json",
+          renderer,
           title: flow.label,
-          data: {
-            ok: true,
-            data: {
-              workEmail: "user@example.com",
-              externalId: "123",
-              note: "Mock view response — connect Prismatic for live data",
-            },
-          },
+          data:
+            renderer === "table"
+              ? [
+                  {
+                    CTAccountNumber: "12345",
+                    EntityType: "USER",
+                    EntityID: "ct-user-1",
+                    ExternalID: "226",
+                    CTID: "4oUDq0xCUMHPR7zR7wmQBRg2",
+                    Label: "Joan Ashmore",
+                    Label2: "jashmore@clicktime.com",
+                    Label3: "1",
+                    LastResult: "OK-USER-MAP",
+                  },
+                ]
+              : {
+                  ok: true,
+                  data: {
+                    workEmail: "user@example.com",
+                    externalId: "123",
+                    note: "Mock view response — connect Prismatic for live data",
+                  },
+                },
         },
         flows: detail.flows,
         additionalActions: detail.additionalActions ?? [],

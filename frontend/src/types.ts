@@ -23,13 +23,15 @@ export interface FlowInvokeParam {
 
 export type FlowActionKind = "run" | "view";
 
+export type ResponseRenderer = "json" | "table";
+
 export interface ResponseViewConfig {
-  renderer: "json";
+  renderer: ResponseRenderer;
   dataPath?: string;
 }
 
 export interface FlowViewResult {
-  renderer: "json";
+  renderer: ResponseRenderer;
   title: string;
   data: unknown;
 }

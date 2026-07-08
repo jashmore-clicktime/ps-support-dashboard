@@ -18,7 +18,7 @@ import type {
 } from "../types.ts";
 import { formatRelative } from "../util/time.ts";
 import { getConfigValueDisplay } from "../util/configValue.ts";
-import { JsonViewModal } from "../components/JsonViewModal.tsx";
+import { DataViewModal } from "../components/JsonViewModal.tsx";
 
 const ENTITY_TYPE_LABELS: Record<EntityType, string> = {
   USER: "User",
@@ -500,11 +500,7 @@ export function InstanceDetail() {
       </div>
 
       {jsonView && (
-        <JsonViewModal
-          title={jsonView.title}
-          data={jsonView.data}
-          onClose={() => setJsonView(null)}
-        />
+        <DataViewModal view={jsonView} onClose={() => setJsonView(null)} />
       )}
     </div>
   );

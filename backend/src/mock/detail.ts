@@ -141,6 +141,15 @@ function mockTriggerableFlows(
       responseView: { renderer: "json" as const, dataPath: "data" },
     },
     {
+      key: "util-get-user-mappings",
+      label: "View User Mappings",
+      type: "on-demand",
+      runDescription: "List PrEntityMapping USER rows for this account.",
+      invokeFlowName: "Util: Get User Mappings",
+      actionKind: "view" as const,
+      responseView: { renderer: "table" as const },
+    },
+    {
       key: "util-test-bhr-connection",
       label: "Test BambooHR Connection",
       type: "on-demand",

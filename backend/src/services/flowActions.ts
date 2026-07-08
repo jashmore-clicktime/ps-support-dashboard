@@ -5,7 +5,7 @@ import {
   findFlowConfigByMatch,
   invokeInstanceFlowWebhook,
 } from "../prismatic/flowInvoke.js";
-import { fetchInstanceMeta, fetchLatestFlowStepOutput } from "../prismatic/executions.js";
+import { fetchInstanceMeta, fetchExecutionStepOutput, fetchLatestFlowStepOutput } from "../prismatic/executions.js";
 import { triggerableFlowByKey } from "./flowDetail.js";
 import {
   buildInvokePayload,
@@ -17,7 +17,10 @@ import type { AdditionalAction, FlowStatus, FlowViewResult } from "./types.js";
 import { refreshSingleInstance } from "./instanceService.js";
 import { getSnapshot } from "./cache.js";
 import { enrichInstanceDetail } from "./flowDetail.js";
-import { extractViewData, unwrapStepResults } from "./responseView.js";
+import {
+  extractViewData,
+  parseExecutionIdFromWebhookBody,
+} from "./responseView.js";
 
 const POST_RUN_REFRESH_MS = 2500;
 
@@ -162,21 +165,39 @@ export async function runInstanceFlowAction(
   }
 
   if (target.actionKind === "view") {
+    const renderer = target.responseView?.renderer ?? "json";
     let data = extractViewData(bodyText, target.responseView);
+
+    // Async flows return `{ executionId }` instead of the Stop Execution body.
     if (data == null) {
-      const sinceIso = new Date(invokeStartedAt - 5000).toISOString();
-      const fromExecution = await fetchLatestFlowStepOutput(
-        instanceId,
-        config.flowName,
-        sinceIso
-      );
-      data = unwrapStepResults(fromExecution);
+      const executionId = parseExecutionIdFromWebhookBody(bodyText);
+      if (executionId) {
+        for (const delayMs of [0, 1500, 3000, 5000, 8000, 12000]) {
+          if (delayMs > 0) await new Promise((r) => setTimeout(r, delayMs));
+          const step = await fetchExecutionStepOutput(executionId);
+          if (step.error && step.endedAt) {
+            throw new Error(step.error);
+          }
+          // Wait until execution finishes so Stop Execution output is complete.
+          if (!step.endedAt) continue;
+          data = step.data;
+          break;
+        }
+      } else {
+        const sinceIso = new Date(invokeStartedAt - 5000).toISOString();
+        for (const delayMs of [0, 1500, 3000, 5000]) {
+          if (delayMs > 0) await new Promise((r) => setTimeout(r, delayMs));
+          data = await fetchLatestFlowStepOutput(instanceId, config.flowName, sinceIso);
+          if (data != null) break;
+        }
+      }
     }
+
     const base = await buildRunFlowResult(instanceId, meta, target, bodyText, false);
     return {
       ...base,
       view: {
-        renderer: "json",
+        renderer,
         title: target.label,
         data: data ?? { error: "No response data from flow" },
       },

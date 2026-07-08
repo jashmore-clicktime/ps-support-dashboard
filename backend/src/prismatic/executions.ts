@@ -1,3 +1,4 @@
+import { decode as decodeMsgpack } from "@msgpack/msgpack";
 import { lookbackSince } from "../config.js";
 import { flowMatches } from "../services/monitoredFlows.js";
 import { parseConfigPageKeyMap } from "../services/configDisplay.js";
@@ -14,6 +15,8 @@ export async function fetchLatestFlowStepOutput(
       nodes: {
         id: string;
         startedAt: string;
+        endedAt: string | null;
+        error: string | null;
         flow: { name: string };
         stepResults: {
           nodes: { stepName: string; resultsUrl: string | null; endedAt: string | null }[];
@@ -31,6 +34,8 @@ export async function fetchLatestFlowStepOutput(
         nodes {
           id
           startedAt
+          endedAt
+          error
           flow { name }
           stepResults(first: 50) {
             nodes { stepName resultsUrl endedAt }
@@ -45,25 +50,90 @@ export async function fetchLatestFlowStepOutput(
     flowMatches(ex.flow.name, flowNameMatch)
   );
   if (!execution) return null;
+  return readPreferredStepOutput(execution.stepResults.nodes);
+}
 
-  const steps = [...execution.stepResults.nodes]
-    .filter((s) => s.resultsUrl && s.endedAt)
-    .sort((a, b) => new Date(b.endedAt!).getTime() - new Date(a.endedAt!).getTime());
+export async function fetchExecutionStepOutput(executionId: string): Promise<{
+  endedAt: string | null;
+  error: string | null;
+  data: unknown;
+}> {
+  const data: {
+    executionResult: {
+      id: string;
+      endedAt: string | null;
+      error: string | null;
+      stepResults: {
+        nodes: { stepName: string; resultsUrl: string | null; endedAt: string | null }[];
+      };
+    } | null;
+  } = await graphql(
+    `query ExecutionStepOutput($id: ID!) {
+      executionResult(id: $id) {
+        id
+        endedAt
+        error
+        stepResults(first: 50) {
+          nodes { stepName resultsUrl endedAt }
+        }
+      }
+    }`,
+    { id: executionId }
+  );
 
-  for (const step of steps) {
-    if (/^trigger$/i.test(step.stepName)) continue;
-    try {
-      const res = await fetch(step.resultsUrl!);
-      if (!res.ok) continue;
-      const parsed = (await res.json()) as unknown;
-      const unwrapped = unwrapStepResults(parsed);
-      if (unwrapped != null) return unwrapped;
-    } catch {
-      continue;
-    }
+  if (!data.executionResult) {
+    return { endedAt: null, error: "Execution not found", data: null };
   }
 
-  return null;
+  return {
+    endedAt: data.executionResult.endedAt,
+    error: data.executionResult.error,
+    data: await readPreferredStepOutput(data.executionResult.stepResults.nodes),
+  };
+}
+
+async function parseStepResultsPayload(res: Response): Promise<unknown> {
+  const buf = new Uint8Array(await res.arrayBuffer());
+  if (buf.length === 0) return null;
+
+  // Prismatic step result downloads are MessagePack; fall back to JSON.
+  try {
+    return decodeMsgpack(buf);
+  } catch {
+    /* try JSON */
+  }
+  try {
+    const text = new TextDecoder().decode(buf);
+    return JSON.parse(text) as unknown;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Flow response for view actions = output of the final completed step
+ * (whatever ended last), unwrapped from Prismatic step wrappers.
+ */
+async function readPreferredStepOutput(
+  nodes: { stepName: string; resultsUrl: string | null; endedAt: string | null }[]
+): Promise<unknown> {
+  const completed = nodes
+    .filter((s) => s.resultsUrl && s.endedAt && !/^trigger$/i.test(s.stepName))
+    .sort(
+      (a, b) => new Date(a.endedAt!).getTime() - new Date(b.endedAt!).getTime()
+    );
+
+  const finalStep = completed[completed.length - 1];
+  if (!finalStep?.resultsUrl) return null;
+
+  try {
+    const res = await fetch(finalStep.resultsUrl);
+    if (!res.ok) return null;
+    const parsed = await parseStepResultsPayload(res);
+    return unwrapStepResults(parsed);
+  } catch {
+    return null;
+  }
 }
 
 export interface ExecutionResultNode {
