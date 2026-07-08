@@ -8,14 +8,6 @@ const EMAIL_PARAM = {
   placeholder: "user@company.com",
 };
 
-const BAMBOO_EMPLOYEE_ID_PARAM = {
-  key: "id",
-  label: "BambooHR employee ID",
-  type: "text" as const,
-  required: true,
-  placeholder: "123",
-};
-
 /**
  * Flow names and run targets aligned with
  * Prismatic/dev/prismatic/Integrations/bamboo-hr-export.yml
@@ -68,13 +60,13 @@ export const bambooHrModule: IntegrationModule = {
     },
     {
       key: "force-sync-employee",
-      match: "Force: Sync Employee",
+      match: "Force: Sync Employee by Email",
       label: "Sync Employee",
       runDescription:
-        "Re-sync one employee by BambooHR employee ID — use after correcting BambooHR data for a specific person.",
-      runParams: [BAMBOO_EMPLOYEE_ID_PARAM],
+        "Re-sync one employee by work email — use after correcting BambooHR data for a specific person.",
+      runParams: [EMAIL_PARAM],
       activityFlows: [
-        "Force: Sync Employee",
+        "Force: Sync Employee by Email",
         "Map External Employee",
         "Upsert User in ClickTime",
       ],

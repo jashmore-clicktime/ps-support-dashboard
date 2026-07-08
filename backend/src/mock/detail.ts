@@ -64,14 +64,6 @@ const MOCK_EMAIL_PARAM: FlowInvokeParam = {
   placeholder: "user@company.com",
 };
 
-const MOCK_ID_PARAM: FlowInvokeParam = {
-  key: "id",
-  label: "BambooHR employee ID",
-  type: "text",
-  required: true,
-  placeholder: "123",
-};
-
 function mockTriggerableFlows(
   overrides: Partial<Record<string, Partial<FlowStatus>>> = {}
 ): FlowStatus[] {
@@ -106,11 +98,11 @@ function mockTriggerableFlows(
     },
     {
       key: "force-sync-employee",
-      label: "Force: Sync Employee",
+      label: "Force: Sync Employee by Email",
       type: "on-demand",
-      invokeParams: [MOCK_ID_PARAM],
-      runDescription: "Re-sync one employee by BambooHR employee ID.",
-      invokeFlowName: "Force: Sync Employee",
+      invokeParams: [MOCK_EMAIL_PARAM],
+      runDescription: "Re-sync one employee by work email.",
+      invokeFlowName: "Force: Sync Employee by Email",
     },
     {
       key: "force-sync-employee-timeoff",
